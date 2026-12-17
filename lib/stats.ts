@@ -1,7 +1,9 @@
+import { countStages, type Stage } from './loa'
+
 export type LogLike = {
   outcome: string
   isSale: boolean
-  loa: boolean
+  stage: string
   durationSeconds: number
 }
 
@@ -9,7 +11,8 @@ export type DayStats = {
   doors: number
   contacts: number
   sales: number
-  loas: number
+  scans: number
+  funnel: Record<Stage, number>
   callbacks: number
   totalSeconds: number
   avgSeconds: number
@@ -21,7 +24,8 @@ export function computeStats(logs: LogLike[]): DayStats {
   const doors = logs.length
   const contacts = logs.filter((l) => l.outcome !== 'no_contact').length
   const sales = logs.filter((l) => l.isSale).length
-  const loas = logs.filter((l) => l.loa).length
+  const funnel = countStages(logs.map((l) => l.stage))
+  const scans = funnel.scan
   const callbacks = logs.filter((l) => l.outcome === 'callback').length
   const totalSeconds = logs.reduce((s, l) => s + (l.durationSeconds || 0), 0)
   const timed = logs.filter((l) => l.durationSeconds > 0)
@@ -29,7 +33,8 @@ export function computeStats(logs: LogLike[]): DayStats {
     doors,
     contacts,
     sales,
-    loas,
+    scans,
+    funnel,
     callbacks,
     totalSeconds,
     avgSeconds: timed.length ? Math.round(totalSeconds / timed.length) : 0,

@@ -29,7 +29,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx) => {
       employeeCount: data.employeeCount ?? null,
       outcome: data.outcome,
       isSale: data.outcome === 'sale',
-      loa: data.loa,
+      stage: data.stage,
       durationSeconds: data.durationSeconds,
       notes: data.notes,
     })

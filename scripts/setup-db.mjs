@@ -122,6 +122,17 @@ const statements = [
     created_at timestamptz NOT NULL DEFAULT now()
   )`,
   `CREATE INDEX IF NOT EXISTS field_logs_user_date_idx ON field_logs (user_id, log_date)`,
+  `DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'field_logs' AND column_name = 'stage') THEN
+      ALTER TABLE field_logs ADD COLUMN stage text NOT NULL DEFAULT 'visited'
+        CHECK (stage IN ('visited','intro','presentation','scan','download','direct_deposit'));
+      UPDATE field_logs SET stage = CASE
+        WHEN outcome IN ('pitched','sale') THEN 'presentation'
+        WHEN outcome IN ('not_interested','callback') THEN 'intro'
+        ELSE 'visited' END;
+    END IF;
+  END $$`,
+  `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS scan_goal integer NOT NULL DEFAULT 10`,
   `CREATE TABLE IF NOT EXISTS day_reports (
     user_id text NOT NULL,
     report_date text NOT NULL,

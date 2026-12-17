@@ -35,7 +35,7 @@ export const POST = route(async (req: Request) => {
       getGoals(me.id),
     ])
     const s = computeStats(logs)
-    context = `\n\nRep: ${me.name}. Today so far: ${s.contacts}/${goals.contactGoal} businesses talked to, ${s.sales}/${goals.salesGoal} sales, ${s.loas} LOAs, ${s.doors} doors walked.`
+    context = `\n\nRep: ${me.name}. Today so far: ${s.contacts}/${goals.contactGoal} businesses talked to, ${s.sales}/${goals.salesGoal} sales, ${s.scans}/${goals.scanGoal} scans, ${s.doors} doors walked. Funnel: ${s.funnel.visited} businesses, ${s.funnel.intro} intros, ${s.funnel.presentation} presentations, ${s.funnel.scan} scans, ${s.funnel.download} downloads, ${s.funnel.direct_deposit} direct deposits.`
   }
 
   const result = streamText({

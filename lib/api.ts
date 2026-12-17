@@ -27,7 +27,7 @@ export async function api<T = unknown>(url: string, init?: RequestInit & { json?
 
 export const fetcher = <T,>(url: string) => api<T>(url)
 
-export type Goals = { contactGoal: number; salesGoal: number }
+export type Goals = { contactGoal: number; salesGoal: number; scanGoal: number }
 export type Stop = { id: string; position: number; place: Place }
 export type DayData = {
   date: string

@@ -76,6 +76,7 @@ export function GoalTally({ stats, goals, action }: { stats: DayStats; goals: Go
     <section aria-label="Daily goals" className="flex flex-col gap-6 rounded-xl border bg-card p-5 md:p-6">
       <div className="flex flex-col gap-8 sm:flex-row">
         <Tally label="Businesses talked to" value={stats.contacts} goal={goals.contactGoal} tone="primary" />
+        <Tally label="Scans" value={stats.scans} goal={goals.scanGoal} tone="primary" />
         <Tally label="Sales" value={stats.sales} goal={goals.salesGoal} tone="sale" />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-4 border-t pt-4">
@@ -89,7 +90,6 @@ export function GoalTally({ stats, goals, action }: { stats: DayStats; goals: Go
 export function StatRow({ stats }: { stats: DayStats }) {
   const items = [
     { label: 'Doors', value: stats.doors },
-    { label: 'LOAs', value: stats.loas },
     { label: 'Callbacks', value: stats.callbacks },
     { label: 'Talk time', value: formatDuration(stats.totalSeconds) },
     { label: 'Close rate', value: `${Math.round(stats.closeRate * 100)}%` },

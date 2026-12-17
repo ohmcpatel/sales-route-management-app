@@ -79,6 +79,7 @@ export const profiles = pgTable('profiles', {
   userId: text('user_id').primaryKey(),
   contactGoal: integer('contact_goal').notNull().default(20),
   salesGoal: integer('sales_goal').notNull().default(2),
+  scanGoal: integer('scan_goal').notNull().default(10),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -141,7 +142,9 @@ export const fieldLogs = pgTable('field_logs', {
   employeeCount: integer('employee_count'),
   outcome: text('outcome', { enum: OUTCOMES }).notNull(),
   isSale: boolean('is_sale').notNull().default(false),
-  loa: boolean('loa').notNull().default(false),
+    stage: text('stage', { enum: ['visited', 'intro', 'presentation', 'scan', 'download', 'direct_deposit'] })
+      .notNull()
+      .default('visited'),
   durationSeconds: integer('duration_seconds').notNull().default(0),
   notes: text('notes'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

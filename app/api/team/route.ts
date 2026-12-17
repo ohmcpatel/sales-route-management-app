@@ -55,7 +55,7 @@ export const GET = route(async (req: Request) => {
       return {
         ...m,
         stats: computeStats(logs.filter((l) => l.userId === m.userId)),
-        goals: { contactGoal: g?.contactGoal ?? 20, salesGoal: g?.salesGoal ?? 2 },
+        goals: { contactGoal: g?.contactGoal ?? 20, salesGoal: g?.salesGoal ?? 2, scanGoal: g?.scanGoal ?? 10 },
         reported: reported.has(m.userId),
       }
     }),

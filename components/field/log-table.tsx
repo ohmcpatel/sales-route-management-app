@@ -3,6 +3,7 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { FieldLog } from '@/lib/db/schema'
+import { STAGE_LABELS } from '@/lib/loa'
 import { computeStats, formatDuration, OUTCOME_LABELS } from '@/lib/stats'
 import { cn } from '@/lib/utils'
 
@@ -46,7 +47,7 @@ export function LogTable({ logs, onEdit, onDelete }: Props) {
             <th scope="col" className="px-3 py-2 font-medium">Spoke with</th>
             <th scope="col" className="px-3 py-2 font-medium">Employees</th>
             <th scope="col" className="px-3 py-2 font-medium">Outcome</th>
-            <th scope="col" className="px-3 py-2 font-medium">LOA</th>
+            <th scope="col" className="px-3 py-2 font-medium">Reached</th>
             <th scope="col" className="px-3 py-2 font-medium">Duration</th>
             <th scope="col" className="px-3 py-2 font-medium">Notes</th>
             {editable && (
@@ -70,7 +71,7 @@ export function LogTable({ logs, onEdit, onDelete }: Props) {
               <td className="px-3 py-2">
                 <OutcomeBadge outcome={l.outcome} />
               </td>
-              <td className="px-3 py-2">{l.loa ? 'Yes' : '-'}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{STAGE_LABELS[l.stage]}</td>
               <td className="px-3 py-2 font-mono tabular-nums">{l.durationSeconds ? formatDuration(l.durationSeconds) : '-'}</td>
               <td className="max-w-64 px-3 py-2 text-pretty text-muted-foreground">{l.notes || '-'}</td>
               {editable && (
@@ -102,7 +103,7 @@ export function LogTable({ logs, onEdit, onDelete }: Props) {
                 {logs.reduce((n, l) => n + (l.employeeCount ?? 0), 0) || '-'}
               </td>
               <td className="px-3 py-2">{s.sales} sales</td>
-              <td className="px-3 py-2">{s.loas}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{s.scans} scans</td>
               <td className="px-3 py-2 font-mono tabular-nums">{formatDuration(s.totalSeconds)}</td>
               <td className="px-3 py-2" colSpan={editable ? 2 : 1} />
             </tr>
@@ -118,7 +119,7 @@ export function logsToCsv(logs: FieldLog[]) {
     const s = v === null || v === undefined ? '' : String(v)
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
-  const header = ['Date', 'Time', 'Business', 'Spoke with', 'Role', 'Employees', 'Outcome', 'Sale', 'LOA', 'Duration (min)', 'Notes']
+  const header = ['Date', 'Time', 'Business', 'Spoke with', 'Role', 'Employees', 'Outcome', 'Sale', 'Reached', 'Duration (min)', 'Notes']
   const rows = logs.map((l) => [
     l.logDate,
     time(l.createdAt),
@@ -128,7 +129,7 @@ export function logsToCsv(logs: FieldLog[]) {
     l.employeeCount,
     OUTCOME_LABELS[l.outcome],
     l.isSale ? 'Yes' : 'No',
-    l.loa ? 'Yes' : 'No',
+      STAGE_LABELS[l.stage],
     (l.durationSeconds / 60).toFixed(1),
     l.notes,
   ])

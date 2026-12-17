@@ -16,16 +16,22 @@ export const GET = route(async () => {
 const goalsSchema = z.object({
   contactGoal: z.number().int().min(1).max(200),
   salesGoal: z.number().int().min(0).max(50),
+  scanGoal: z.number().int().min(0).max(100),
 })
 
 export const PATCH = route(async (req: Request) => {
   const user = await requireUser()
   const parsed = goalsSchema.safeParse(await req.json().catch(() => null))
-  if (!parsed.success) throw new HttpError(400, 'Goals must be whole numbers (contacts 1-200, sales 0-50).')
-  const { contactGoal, salesGoal } = parsed.data
+  if (!parsed.success) {
+    throw new HttpError(400, 'Goals must be whole numbers (contacts 1-200, sales 0-50, scans 0-100).')
+  }
+  const { contactGoal, salesGoal, scanGoal } = parsed.data
   await db
     .insert(profiles)
-    .values({ userId: user.id, contactGoal, salesGoal })
-    .onConflictDoUpdate({ target: profiles.userId, set: { contactGoal, salesGoal, updatedAt: new Date() } })
-  return Response.json({ contactGoal, salesGoal })
+    .values({ userId: user.id, contactGoal, salesGoal, scanGoal })
+    .onConflictDoUpdate({
+      target: profiles.userId,
+      set: { contactGoal, salesGoal, scanGoal, updatedAt: new Date() },
+    })
+  return Response.json({ contactGoal, salesGoal, scanGoal })
 })

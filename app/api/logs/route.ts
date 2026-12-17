@@ -19,7 +19,7 @@ export const POST = route(async (req: Request) => {
       employeeCount: data.employeeCount ?? null,
       outcome: data.outcome,
       isSale: data.outcome === 'sale',
-      loa: data.loa,
+      stage: data.stage,
       durationSeconds: data.durationSeconds,
       notes: data.notes,
     })

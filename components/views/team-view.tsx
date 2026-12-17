@@ -134,7 +134,7 @@ function TeamDashboard({ me, membership }: { me: Me; membership: NonNullable<Mem
     (t, m) => ({
       contacts: t.contacts + (m.stats?.contacts ?? 0),
       sales: t.sales + (m.stats?.sales ?? 0),
-      loas: t.loas + (m.stats?.loas ?? 0),
+      loas: t.loas + (m.stats?.scans ?? 0),
       reported: t.reported + (m.reported ? 1 : 0),
     }),
     { contacts: 0, sales: 0, loas: 0, reported: 0 },
@@ -165,7 +165,7 @@ function TeamDashboard({ me, membership }: { me: Me; membership: NonNullable<Mem
             {[
               { label: 'Businesses talked to', value: totals.contacts },
               { label: 'Sales', value: totals.sales },
-              { label: 'LOAs', value: totals.loas },
+              { label: 'Scans', value: totals.loas },
               { label: 'Reviews in', value: `${totals.reported}/${members.length}` },
             ].map((i) => (
               <div key={i.label} className="flex flex-col gap-1 bg-card p-4">
@@ -256,7 +256,7 @@ function MemberTable({
             <th scope="col" className="px-4 py-3 font-medium">Role</th>
             <th scope="col" className="px-4 py-3 text-right font-medium">Talked to</th>
             <th scope="col" className="px-4 py-3 text-right font-medium">Sales</th>
-            <th scope="col" className="px-4 py-3 text-right font-medium">LOAs</th>
+            <th scope="col" className="px-4 py-3 text-right font-medium">Scans</th>
             <th scope="col" className="px-4 py-3 text-right font-medium">Talk time</th>
             <th scope="col" className="px-4 py-3 font-medium">Review</th>
             {isManager && <th scope="col" className="px-4 py-3"><span className="sr-only">Actions</span></th>}
@@ -303,7 +303,9 @@ function MemberTable({
                 <td className={cn('px-4 py-3 text-right font-mono tabular-nums', hitSales && 'font-semibold text-sale')}>
                   {s?.sales ?? 0}/{m.goals?.salesGoal ?? '-'}
                 </td>
-                <td className="px-4 py-3 text-right font-mono tabular-nums">{s?.loas ?? 0}</td>
+                <td className="px-4 py-3 text-right font-mono tabular-nums">
+                      {s?.scans ?? 0}/{m.goals?.scanGoal ?? '-'}
+                    </td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums">{formatDuration(s?.totalSeconds ?? 0)}</td>
                 <td className="px-4 py-3 text-xs">
                   {m.reported ? <span className="font-medium text-primary">Submitted</span> : <span className="text-muted-foreground">Pending</span>}

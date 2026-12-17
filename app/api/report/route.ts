@@ -47,7 +47,7 @@ export const PUT = route(async (req: Request) => {
     goalsTomorrow,
     contacts: s.contacts,
     sales: s.sales,
-    loas: s.loas,
+    loas: s.scans,
     totalSeconds: s.totalSeconds,
     updatedAt: new Date(),
   }

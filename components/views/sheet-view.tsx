@@ -57,7 +57,7 @@ export function SheetView() {
 
   return (
     <>
-      <PageHeader title="Tracking sheet" description="Every visit for the day: who you spoke with, company size, outcome, and LOAs.">
+      <PageHeader title="Tracking sheet" description="Every visit for the day: who you spoke with, company size, outcome, and how far each visit got.">
         <div className="flex flex-wrap items-center gap-2">
           <DateNav date={date} onChange={setDate} />
           <Button variant="outline" onClick={exportCsv} disabled={!data?.logs.length}>

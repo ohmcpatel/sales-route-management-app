@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { OUTCOMES, type Outcome } from '@/lib/db/schema'
+import { STAGE_LABELS, STAGES, type Stage } from '@/lib/loa'
 import { formatDuration, OUTCOME_LABELS, todayLocal } from '@/lib/stats'
 import { cn } from '@/lib/utils'
 import type { LogPrefill } from './field-provider'
@@ -22,6 +23,8 @@ export function useRefreshField() {
         typeof key === 'string' && ['/api/day', '/api/zip', '/api/team', '/api/report'].some((p) => key.startsWith(p)),
     )
 }
+
+const FUNNEL_STAGES = STAGES.slice(1)
 
 type Props = {
   open: boolean
@@ -39,7 +42,9 @@ export function LogDialog({ open, prefill, timerSeconds, onOpenChange, onSavedNe
   const [contactName, setContactName] = useState(existing?.contactName ?? '')
   const [contactRole, setContactRole] = useState(existing?.contactRole ?? '')
   const [employees, setEmployees] = useState(existing?.employeeCount?.toString() ?? '')
-  const [loa, setLoa] = useState(existing?.loa ?? false)
+  const [stage, setStage] = useState<Stage>(
+    existing?.stage && existing.stage !== 'visited' ? existing.stage : 'intro',
+  )
   const [seconds, setSeconds] = useState(existing?.durationSeconds ?? timerSeconds)
   const [notes, setNotes] = useState(existing?.notes ?? '')
   const [saving, setSaving] = useState(false)
@@ -60,7 +65,7 @@ export function LogDialog({ open, prefill, timerSeconds, onOpenChange, onSavedNe
       contactRole,
       employeeCount,
       outcome,
-      loa,
+      stage: outcome === 'no_contact' ? 'visited' : stage,
       durationSeconds: Math.max(0, Math.round(seconds)),
       notes,
     }
@@ -185,18 +190,43 @@ export function LogDialog({ open, prefill, timerSeconds, onOpenChange, onSavedNe
             </div>
           </div>
 
-          <label className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2.5 text-sm">
-            <input
-              type="checkbox"
-              checked={loa}
-              onChange={(e) => setLoa(e.target.checked)}
-              className="size-4 accent-primary"
-            />
-            <span>
-              <span className="font-medium">LOA signed</span>
-              <span className="block text-xs text-muted-foreground">Letter of authorization collected at this stop</span>
-            </span>
-          </label>
+          {contacted && (
+            <fieldset className="flex flex-col gap-2">
+              <legend className="mb-1 text-sm font-medium">How far did it get?</legend>
+              <p className="mb-1 text-xs leading-relaxed text-muted-foreground">
+                Pick the furthest step. Earlier steps count automatically toward your LOA.
+              </p>
+              <ol className="flex flex-col gap-1.5">
+                {FUNNEL_STAGES.map((s, i) => {
+                  const reached = i <= FUNNEL_STAGES.indexOf(stage)
+                  return (
+                    <li key={s}>
+                      <button
+                        type="button"
+                        aria-pressed={stage === s}
+                        onClick={() => setStage(s)}
+                        className={cn(
+                          'flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors',
+                          stage === s ? 'border-primary bg-primary/10' : 'bg-card hover:bg-muted',
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'flex size-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold',
+                            reached ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground',
+                          )}
+                          aria-hidden="true"
+                        >
+                          {i + 1}
+                        </span>
+                        <span className={cn(reached ? 'font-medium' : 'text-muted-foreground')}>{STAGE_LABELS[s]}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ol>
+            </fieldset>
+          )}
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="log-notes">Notes</Label>

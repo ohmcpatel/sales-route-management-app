@@ -15,6 +15,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, fetcher, type DayData, type Goals } from '@/lib/api'
+import { LoaPanel } from '@/components/field/loa-panel'
+import { STAGE_LABELS, stageIndex } from '@/lib/loa'
 import { formatDuration, todayLocal } from '@/lib/stats'
 
 export function TodayView({ userName }: { userName: string }) {
@@ -52,6 +54,8 @@ export function TodayView({ userName }: { userName: string }) {
           <TimerCard />
           <PlanCard data={data} />
         </div>
+
+        <LoaPanel date={today} />
 
         <RecentLogs data={data} />
       </div>
@@ -189,7 +193,9 @@ function RecentLogs({ data }: { data?: DayData }) {
                 {[l.contactName, l.contactRole].filter(Boolean).join(', ') || 'No contact recorded'}
               </p>
             </div>
-            {l.loa && <span className="text-xs font-medium text-muted-foreground">LOA</span>}
+            {stageIndex(l.stage) >= 2 && (
+              <span className="text-xs font-medium text-muted-foreground">{STAGE_LABELS[l.stage as keyof typeof STAGE_LABELS]}</span>
+            )}
             <OutcomeBadge outcome={l.outcome} />
           </li>
         ))}
@@ -201,6 +207,7 @@ function RecentLogs({ data }: { data?: DayData }) {
 function GoalsDialog({ open, onOpenChange, goals }: { open: boolean; onOpenChange: (o: boolean) => void; goals: Goals }) {
   const [contactGoal, setContactGoal] = useState(String(goals.contactGoal))
   const [salesGoal, setSalesGoal] = useState(String(goals.salesGoal))
+  const [scanGoal, setScanGoal] = useState(String(goals.scanGoal))
   const [saving, setSaving] = useState(false)
   const refresh = useRefreshField()
 
@@ -208,7 +215,8 @@ function GoalsDialog({ open, onOpenChange, goals }: { open: boolean; onOpenChang
     e.preventDefault()
     setSaving(true)
     try {
-      await api('/api/me', { method: 'PATCH', json: { contactGoal: Number(contactGoal), salesGoal: Number(salesGoal) } })
+      await api('/api/me', { method: 'PATCH', json: { contactGoal: Number(contactGoal), salesGoal: Number(salesGoal), scanGoal: Number(scanGoal) },
+      })
       refresh()
       toast.success('Goals updated')
       onOpenChange(false)
@@ -227,7 +235,7 @@ function GoalsDialog({ open, onOpenChange, goals }: { open: boolean; onOpenChang
             <DialogTitle>Daily goals</DialogTitle>
             <DialogDescription>Set the targets you track every day.</DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="flex flex-col gap-2">
               <Label htmlFor="contactGoal">Businesses to talk to</Label>
               <Input id="contactGoal" type="number" min={1} max={200} required value={contactGoal} onChange={(e) => setContactGoal(e.target.value)} />
@@ -235,6 +243,10 @@ function GoalsDialog({ open, onOpenChange, goals }: { open: boolean; onOpenChang
             <div className="flex flex-col gap-2">
               <Label htmlFor="salesGoal">Sales</Label>
               <Input id="salesGoal" type="number" min={0} max={50} required value={salesGoal} onChange={(e) => setSalesGoal(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="scanGoal">Scans</Label>
+              <Input id="scanGoal" type="number" min={0} max={100} required value={scanGoal} onChange={(e) => setScanGoal(e.target.value)} />
             </div>
           </div>
           <DialogFooter>

@@ -51,7 +51,7 @@ export function ReviewView() {
                   >
                     <span className="text-sm font-medium">{prettyDate(r.reportDate)}</span>
                     <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                      {r.contacts} talked · {r.sales} sales · {r.loas} LOA
+                      {r.contacts} talked · {r.sales} sales · {r.loas} scans
                     </span>
                   </button>
                 </li>
@@ -89,7 +89,7 @@ function ReviewForm({ date, data }: { date: string; data: DayData }) {
   const summary = [
     { label: 'Talked to', value: `${s.contacts}/${data.goals.contactGoal}` },
     { label: 'Sales', value: `${s.sales}/${data.goals.salesGoal}` },
-    { label: 'LOAs', value: s.loas },
+    { label: 'Scans', value: `${s.scans}/${data.goals.scanGoal}` },
     { label: 'Doors', value: s.doors },
     { label: 'Talk time', value: formatDuration(s.totalSeconds) },
   ]

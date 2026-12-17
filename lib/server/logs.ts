@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/lib/db'
 import { OUTCOMES, places, type Outcome, type PlaceStatus } from '@/lib/db/schema'
+import { STAGES, type Stage } from '@/lib/loa'
 import { DATE_RE, HttpError } from './access'
 
 const optionalText = (max: number) =>
@@ -20,15 +21,21 @@ export const logInput = z.object({
   contactRole: optionalText(80),
   employeeCount: z.number().int().min(0).max(100000).nullish(),
   outcome: z.enum(OUTCOMES),
-  loa: z.boolean().default(false),
+  stage: z.enum(STAGES).default('visited'),
   durationSeconds: z.number().int().min(0).max(60 * 60 * 8).default(0),
   notes: optionalText(2000),
 })
 
+/** Nobody to talk to means no intro; talking to someone is at least an intro. */
+function consistentStage(outcome: Outcome, stage: Stage): Stage {
+  if (outcome === 'no_contact') return 'visited'
+  return stage === 'visited' ? 'intro' : stage
+}
+
 export function parseLog(body: unknown) {
   const parsed = logInput.safeParse(body)
   if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Invalid interaction.')
-  return parsed.data
+  return { ...parsed.data, stage: consistentStage(parsed.data.outcome, parsed.data.stage) }
 }
 
 const STATUS_FOR: Record<Outcome, PlaceStatus> = {
