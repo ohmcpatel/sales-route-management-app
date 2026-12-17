@@ -1,53 +1,52 @@
+import { and, asc, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { businessInput, createBusiness } from '@/lib/biz-server'
-import { pool } from '@/lib/db'
-import { dedupeKey } from '@/lib/fieldtrack'
-import { parseSearch, searchBusinesses } from '@/lib/search'
-import { handleError, HttpError, requireEmployee } from '@/lib/session'
+import { db } from '@/lib/db'
+import { places } from '@/lib/db/schema'
+import { HttpError, requireUser, route } from '@/lib/server/access'
 
-export const maxDuration = 120
+export const GET = route(async (req: Request) => {
+  const user = await requireUser()
+  const zip = new URL(req.url).searchParams.get('zip')
+  if (!zip || !/^\d{5}$/.test(zip)) throw new HttpError(400, 'Enter a 5-digit zip code.')
+  const rows = await db
+    .select()
+    .from(places)
+    .where(and(eq(places.userId, user.id), eq(places.zip, zip)))
+    .orderBy(asc(places.name))
+  return Response.json(rows)
+})
 
-export async function GET(req: Request) {
-  try {
-    await requireEmployee()
-    const q = new URL(req.url).searchParams.get('q')?.slice(0, 120) ?? ''
-    const parsed = parseSearch(q)
-    if (!parsed) throw new HttpError(400, 'Include a business type and a 5-digit ZIP, like "gas station 33578"')
-    const results = await searchBusinesses(parsed)
-    const keys = results.map((r) => dedupeKey({ name: r.name, address: r.address, lat: r.lat, lng: r.lng }))
-    const ids = results.map((r) => r.osmId).filter(Boolean)
-    const { rows } = await pool.query(
-      'SELECT id, dedupe_key, osm_id FROM businesses WHERE dedupe_key = ANY($1) OR osm_id = ANY($2)',
-      [keys, ids],
-    )
-    const byKey = new Map(rows.map((r) => [r.dedupe_key, r.id]))
-    const byOsm = new Map(rows.filter((r) => r.osm_id).map((r) => [r.osm_id, r.id]))
-    return Response.json({
-      zip: parsed.zip,
-      label: parsed.label,
-      results: results.map((r, i) => ({ ...r, trackedId: byOsm.get(r.osmId) ?? byKey.get(keys[i]) ?? null })),
+const createSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(160),
+  kind: z.enum(['business', 'complex']),
+  address: z
+    .string()
+    .trim()
+    .max(240)
+    .nullish()
+    .transform((v) => v || null),
+  zip: z.string().regex(/^\d{5}$/).nullish(),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+})
+
+export const POST = route(async (req: Request) => {
+  const user = await requireUser()
+  const parsed = createSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Invalid place.')
+  const d = parsed.data
+  const [row] = await db
+    .insert(places)
+    .values({
+      userId: user.id,
+      name: d.name,
+      kind: d.kind,
+      address: d.address,
+      zip: d.zip ?? null,
+      lat: d.lat,
+      lng: d.lng,
+      category: 'custom',
     })
-  } catch (err) {
-    return handleError(err)
-  }
-}
-
-const bulk = z.object({ places: z.array(businessInput).min(1).max(300) })
-
-export async function POST(req: Request) {
-  try {
-    const session = await requireEmployee()
-    const parsed = bulk.safeParse(await req.json())
-    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Invalid places')
-    let added = 0
-    let skipped = 0
-    for (const place of parsed.data.places) {
-      const res = await createBusiness(place, session)
-      if (res.duplicate) skipped++
-      else added++
-    }
-    return Response.json({ added, skipped })
-  } catch (err) {
-    return handleError(err)
-  }
-}
+    .returning()
+  return Response.json(row, { status: 201 })
+})

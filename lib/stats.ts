@@ -1,78 +1,82 @@
-import type { Contact } from './db/schema'
-
-export const FUNNEL = ['intro', 'pres', 'scan', 'dl', 'dd'] as const
-export type FunnelKey = (typeof FUNNEL)[number]
-
-export const FUNNEL_LABELS: Record<FunnelKey | 'cbfb', string> = {
-  intro: 'Intro',
-  pres: 'Pres',
-  scan: 'Scan',
-  dl: 'DL',
-  dd: 'DD',
-  cbfb: 'CB/FB',
+export type LogLike = {
+  outcome: string
+  isSale: boolean
+  loa: boolean
+  durationSeconds: number
 }
 
-export type DayTotals = {
-  businesses: number
-  skipped: number
-  intro: number
-  pres: number
-  scan: number
-  dl: number
-  dd: number
-  cbfb: number
+export type DayStats = {
+  doors: number
+  contacts: number
+  sales: number
+  loas: number
+  callbacks: number
+  totalSeconds: number
+  avgSeconds: number
+  closeRate: number
 }
 
-export function emptyTotals(): DayTotals {
-  return { businesses: 0, skipped: 0, intro: 0, pres: 0, scan: 0, dl: 0, dd: 0, cbfb: 0 }
-}
-
-export function addStopToTotals(
-  totals: DayTotals,
-  stop: { status: string; contacts: Contact[] | null },
-) {
-  if (stop.status === 'completed') totals.businesses += 1
-  if (stop.status === 'skipped') totals.skipped += 1
-  for (const c of stop.contacts ?? []) {
-    if (c.intro) totals.intro += 1
-    if (c.pres) totals.pres += 1
-    if (c.scan) totals.scan += 1
-    if (c.dl) totals.dl += 1
-    if (c.dd) totals.dd += 1
-    if (c.cbfb) totals.cbfb += 1
-  }
-  return totals
-}
-
-export function emptyContact(): Contact {
+/** A "contact" is any visit where you actually spoke with someone. */
+export function computeStats(logs: LogLike[]): DayStats {
+  const doors = logs.length
+  const contacts = logs.filter((l) => l.outcome !== 'no_contact').length
+  const sales = logs.filter((l) => l.isSale).length
+  const loas = logs.filter((l) => l.loa).length
+  const callbacks = logs.filter((l) => l.outcome === 'callback').length
+  const totalSeconds = logs.reduce((s, l) => s + (l.durationSeconds || 0), 0)
+  const timed = logs.filter((l) => l.durationSeconds > 0)
   return {
-    name: '',
-    intro: false,
-    pres: false,
-    scan: false,
-    dl: false,
-    dd: false,
-    cbfb: false,
-    payroll: '',
-    note: '',
+    doors,
+    contacts,
+    sales,
+    loas,
+    callbacks,
+    totalSeconds,
+    avgSeconds: timed.length ? Math.round(totalSeconds / timed.length) : 0,
+    closeRate: contacts ? sales / contacts : 0,
   }
 }
 
-export function sanitizeContacts(input: unknown): Contact[] {
-  if (!Array.isArray(input)) return []
-  return input.slice(0, 40).map((raw) => {
-    const c = (raw ?? {}) as Record<string, unknown>
-    const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
-    return {
-      name: str(c.name, 80),
-      intro: Boolean(c.intro),
-      pres: Boolean(c.pres),
-      scan: Boolean(c.scan),
-      dl: Boolean(c.dl),
-      dd: Boolean(c.dd),
-      cbfb: Boolean(c.cbfb),
-      payroll: str(c.payroll, 40),
-      note: str(c.note, 300),
-    }
-  })
+export function formatDuration(totalSeconds: number) {
+  const s = Math.max(0, Math.floor(totalSeconds))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  if (h > 0) return `${h}h ${m.toString().padStart(2, '0')}m`
+  return `${m}:${sec.toString().padStart(2, '0')}`
+}
+
+export function todayLocal() {
+  const d = new Date()
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+export function shiftDate(date: string, days: number) {
+  const [y, m, d] = date.split('-').map(Number)
+  const dt = new Date(y, m - 1, d + days)
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+}
+
+export function prettyDate(date: string) {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+}
+
+export const OUTCOME_LABELS: Record<string, string> = {
+  no_contact: 'No one available',
+  not_interested: 'Not interested',
+  callback: 'Callback',
+  pitched: 'Pitched',
+  sale: 'Sale',
+}
+
+export const STATUS_LABELS: Record<string, string> = {
+  new: 'Not visited',
+  visited: 'Visited',
+  callback: 'Callback',
+  sale: 'Sale',
+  not_interested: 'Not interested',
 }

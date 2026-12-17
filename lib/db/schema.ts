@@ -2,235 +2,151 @@ import {
   boolean,
   doublePrecision,
   integer,
-  jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core'
 
-export type Contact = {
-  name: string
-  intro: boolean
-  pres: boolean
-  scan: boolean
-  dl: boolean
-  dd: boolean
-  cbfb: boolean
-  payroll: string
-  note: string
-}
+export const user = pgTable('user', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  email: text('email').notNull().unique(),
+  emailVerified: boolean('emailVerified').notNull().default(false),
+  image: text('image'),
+  createdAt: timestamp('createdAt').notNull().defaultNow(),
+  updatedAt: timestamp('updatedAt').notNull().defaultNow(),
+})
 
-export const employees = pgTable('employees', {
+export const session = pgTable('session', {
+  id: text('id').primaryKey(),
+  expiresAt: timestamp('expiresAt').notNull(),
+  token: text('token').notNull().unique(),
+  createdAt: timestamp('createdAt').notNull().defaultNow(),
+  updatedAt: timestamp('updatedAt').notNull().defaultNow(),
+  ipAddress: text('ipAddress'),
+  userAgent: text('userAgent'),
+  userId: text('userId')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+})
+
+export const account = pgTable('account', {
+  id: text('id').primaryKey(),
+  accountId: text('accountId').notNull(),
+  providerId: text('providerId').notNull(),
+  userId: text('userId')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  accessToken: text('accessToken'),
+  refreshToken: text('refreshToken'),
+  idToken: text('idToken'),
+  accessTokenExpiresAt: timestamp('accessTokenExpiresAt'),
+  refreshTokenExpiresAt: timestamp('refreshTokenExpiresAt'),
+  scope: text('scope'),
+  password: text('password'),
+  createdAt: timestamp('createdAt').notNull().defaultNow(),
+  updatedAt: timestamp('updatedAt').notNull().defaultNow(),
+})
+
+export const verification = pgTable('verification', {
+  id: text('id').primaryKey(),
+  identifier: text('identifier').notNull(),
+  value: text('value').notNull(),
+  expiresAt: timestamp('expiresAt').notNull(),
+  createdAt: timestamp('createdAt').defaultNow(),
+  updatedAt: timestamp('updatedAt').defaultNow(),
+})
+
+export const teams = pgTable('teams', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull(),
-  badgeId: text('badge_id'),
-  role: text('role').notNull().default('rep'),
-  passwordHash: text('password_hash'),
-  dailyGoal: integer('daily_goal').notNull().default(5),
-  active: boolean('active').notNull().default(true),
-  pinHash: text('pin_hash'),
-  pinFailures: integer('pin_failures').notNull().default(0),
-  pinLockedUntil: timestamp('pin_locked_until', { withTimezone: true }),
-  isSample: boolean('is_sample').notNull().default(false),
+  joinCode: text('join_code').notNull().unique(),
+  createdBy: text('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
-export const appSettings = pgTable('app_settings', {
-  key: text('key').primaryKey(),
-  value: text('value').notNull(),
+export const teamMembers = pgTable('team_members', {
+  userId: text('user_id').primaryKey(),
+  teamId: uuid('team_id').notNull(),
+  role: text('role', { enum: ['member', 'lead', 'manager'] }).notNull().default('member'),
+  joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const profiles = pgTable('profiles', {
+  userId: text('user_id').primaryKey(),
+  contactGoal: integer('contact_goal').notNull().default(20),
+  salesGoal: integer('sales_goal').notNull().default(2),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
-export const territories = pgTable('territories', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  employeeId: uuid('employee_id').notNull(),
-  zip: text('zip').notNull(),
-  status: text('status').notNull().default('qualifying'),
-  boundary: jsonb('boundary'),
-  centerLat: doublePrecision('center_lat'),
-  centerLng: doublePrecision('center_lng'),
-  source: text('source'),
-  profileSnapshot: text('profile_snapshot'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  completedAt: timestamp('completed_at', { withTimezone: true }),
-})
+export const PLACE_STATUSES = ['new', 'visited', 'callback', 'sale', 'not_interested'] as const
+export type PlaceStatus = (typeof PLACE_STATUSES)[number]
 
-export const stops = pgTable('stops', {
+export const places = pgTable('places', {
   id: uuid('id').primaryKey().defaultRandom(),
-  territoryId: uuid('territory_id').notNull(),
-  employeeId: uuid('employee_id').notNull(),
+  userId: text('user_id').notNull(),
   osmId: text('osm_id'),
   name: text('name').notNull(),
+  kind: text('kind', { enum: ['business', 'complex'] }).notNull().default('business'),
   category: text('category'),
   address: text('address'),
-  phone: text('phone'),
-  website: text('website'),
-  lat: doublePrecision('lat').notNull(),
-  lng: doublePrecision('lng').notNull(),
-  routeOrder: integer('route_order').notNull().default(0),
-  aiStatus: text('ai_status').notNull().default('pending'),
-  aiScore: integer('ai_score'),
-  aiReason: text('ai_reason'),
-  status: text('status').notNull().default('unscored'),
-  visitDate: text('visit_date'),
-  visitedAt: timestamp('visited_at', { withTimezone: true }),
-  empCount: text('emp_count'),
-  managerOwner: text('manager_owner'),
-  notes: text('notes'),
-  contacts: jsonb('contacts').$type<Contact[]>().notNull().default([]),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
-const ts = (name: string) => timestamp(name, { withTimezone: true })
-
-export const businesses = pgTable('businesses', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  name: text('name').notNull(),
-  address: text('address'),
-  city: text('city'),
-  state: text('state').notNull().default('FL'),
   zip: text('zip'),
-  category: text('category'),
-  phone: text('phone'),
-  website: text('website'),
   lat: doublePrecision('lat').notNull(),
   lng: doublePrecision('lng').notNull(),
-  osmId: text('osm_id'),
-  dedupeKey: text('dedupe_key').notNull(),
-  managerName: text('manager_name'),
-  managerTitle: text('manager_title'),
-  managerAttitude: text('manager_attitude').notNull().default('unknown'),
-  payrollOffered: text('payroll_offered').notNull().default('unknown'),
-  directDeposit: text('direct_deposit').notNull().default('unknown'),
-  empCount: text('emp_count'),
-  status: text('status').notNull().default('not_visited'),
-  doNotReturn: boolean('do_not_return').notNull().default(false),
-  interestLevel: text('interest_level').notNull().default('unknown'),
-  opportunity: text('opportunity'),
+  status: text('status', { enum: PLACE_STATUSES }).notNull().default('new'),
+  lastVisitedAt: timestamp('last_visited_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const planStops = pgTable('plan_stops', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: text('user_id').notNull(),
+  placeId: uuid('place_id').notNull(),
+  planDate: text('plan_date').notNull(),
+  position: integer('position').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const OUTCOMES = ['no_contact', 'not_interested', 'callback', 'pitched', 'sale'] as const
+export type Outcome = (typeof OUTCOMES)[number]
+
+export const fieldLogs = pgTable('field_logs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: text('user_id').notNull(),
+  placeId: uuid('place_id'),
+  placeName: text('place_name').notNull(),
+  logDate: text('log_date').notNull(),
+  contactName: text('contact_name'),
+  contactRole: text('contact_role'),
+  employeeCount: integer('employee_count'),
+  outcome: text('outcome', { enum: OUTCOMES }).notNull(),
+  isSale: boolean('is_sale').notNull().default(false),
+  loa: boolean('loa').notNull().default(false),
+  durationSeconds: integer('duration_seconds').notNull().default(0),
   notes: text('notes'),
-  nextFollowUpAt: ts('next_follow_up_at'),
-  visitCount: integer('visit_count').notNull().default(0),
-  lastVisitedAt: ts('last_visited_at'),
-  lastVisitedBy: uuid('last_visited_by'),
-  lastOutcome: text('last_outcome'),
-  isSample: boolean('is_sample').notNull().default(false),
-  createdBy: uuid('created_by'),
-  createdAt: ts('created_at').notNull().defaultNow(),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
-export const visits = pgTable('visits', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  businessId: uuid('business_id').notNull(),
-  employeeId: uuid('employee_id').notNull(),
-  outcome: text('outcome').notNull(),
-  notes: text('notes'),
-  empCount: text('emp_count'),
-  followUpAt: ts('follow_up_at'),
-  visitDate: text('visit_date').notNull(),
-  visitedAt: ts('visited_at').notNull().defaultNow(),
-  clientId: text('client_id'),
-  editedAt: ts('edited_at'),
-  editedBy: uuid('edited_by'),
-  isSample: boolean('is_sample').notNull().default(false),
-  createdAt: ts('created_at').notNull().defaultNow(),
-})
+export const dayReports = pgTable(
+  'day_reports',
+  {
+    userId: text('user_id').notNull(),
+    reportDate: text('report_date').notNull(),
+    wentWell: text('went_well'),
+    improve: text('improve'),
+    goalsTomorrow: text('goals_tomorrow'),
+    contacts: integer('contacts').notNull().default(0),
+    sales: integer('sales').notNull().default(0),
+    loas: integer('loas').notNull().default(0),
+    totalSeconds: integer('total_seconds').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.reportDate] })],
+)
 
-export const people = pgTable('people', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  businessId: uuid('business_id').notNull(),
-  name: text('name').notNull(),
-  position: text('position'),
-  relation: text('relation').notNull().default('employee'),
-  status: text('status').notNull().default('interested'),
-  interestLevel: text('interest_level').notNull().default('unknown'),
-  contactInfo: text('contact_info'),
-  wantsSignup: boolean('wants_signup').notNull().default(false),
-  wantsFollowUp: boolean('wants_follow_up').notNull().default(false),
-  followUpDate: text('follow_up_date'),
-  notes: text('notes'),
-  createdBy: uuid('created_by'),
-  isSample: boolean('is_sample').notNull().default(false),
-  createdAt: ts('created_at').notNull().defaultNow(),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
-})
-
-export const interactions = pgTable('interactions', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  personId: uuid('person_id').notNull(),
-  visitId: uuid('visit_id'),
-  businessId: uuid('business_id').notNull(),
-  employeeId: uuid('employee_id').notNull(),
-  interactedOn: text('interacted_on').notNull(),
-  status: text('status').notNull(),
-  interestLevel: text('interest_level').notNull().default('unknown'),
-  intro: boolean('intro').notNull().default(false),
-  pres: boolean('pres').notNull().default(false),
-  scan: boolean('scan').notNull().default(false),
-  dl: boolean('dl').notNull().default(false),
-  dd: boolean('dd').notNull().default(false),
-  cbfb: boolean('cbfb').notNull().default(false),
-  payroll: text('payroll'),
-  notes: text('notes'),
-  isSample: boolean('is_sample').notNull().default(false),
-  createdAt: ts('created_at').notNull().defaultNow(),
-})
-
-export const followUps = pgTable('follow_ups', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  businessId: uuid('business_id').notNull(),
-  personId: uuid('person_id'),
-  visitId: uuid('visit_id'),
-  employeeId: uuid('employee_id').notNull(),
-  dueAt: ts('due_at').notNull(),
-  reason: text('reason'),
-  status: text('status').notNull().default('open'),
-  completedAt: ts('completed_at'),
-  completedBy: uuid('completed_by'),
-  isSample: boolean('is_sample').notNull().default(false),
-  createdAt: ts('created_at').notNull().defaultNow(),
-})
-
-export const statusHistory = pgTable('status_history', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  businessId: uuid('business_id').notNull(),
-  employeeId: uuid('employee_id').notNull(),
-  visitId: uuid('visit_id'),
-  fromStatus: text('from_status'),
-  toStatus: text('to_status').notNull(),
-  note: text('note'),
-  isSample: boolean('is_sample').notNull().default(false),
-  changedAt: ts('changed_at').notNull().defaultNow(),
-})
-
-export const salesTerritories = pgTable('sales_territories', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  name: text('name').notNull(),
-  city: text('city'),
-  zips: text('zips').array().notNull().default([]),
-  notes: text('notes'),
-  createdBy: uuid('created_by'),
-  createdAt: ts('created_at').notNull().defaultNow(),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
-})
-
-export const territoryAssignments = pgTable('territory_assignments', {
-  territoryId: uuid('territory_id').notNull(),
-  employeeId: uuid('employee_id').notNull(),
-  assignedBy: uuid('assigned_by'),
-  assignedAt: ts('assigned_at').notNull().defaultNow(),
-})
-
-export const dailyGoals = pgTable('daily_goals', {
-  employeeId: uuid('employee_id').notNull(),
-  effectiveDate: text('effective_date').notNull(),
-  goal: integer('goal').notNull(),
-  setBy: uuid('set_by'),
-  createdAt: ts('created_at').notNull().defaultNow(),
-})
-
-export type Business = typeof businesses.$inferSelect
-export type Employee = typeof employees.$inferSelect
-export type Territory = typeof territories.$inferSelect
-export type Stop = typeof stops.$inferSelect
+export type Place = typeof places.$inferSelect
+export type FieldLog = typeof fieldLogs.$inferSelect
+export type DayReport = typeof dayReports.$inferSelect
+export type TeamRole = (typeof teamMembers.$inferSelect)['role']

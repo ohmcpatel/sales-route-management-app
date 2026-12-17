@@ -1,9 +1,8 @@
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { LoginScreen } from '@/components/login/login-screen'
-import { getSession } from '@/lib/session'
+import { auth } from '@/lib/auth'
 
-export default async function Page() {
-  const session = await getSession()
-  if (session) redirect('/app')
-  return <LoginScreen />
+export default async function Home() {
+  const session = await auth.api.getSession({ headers: await headers() })
+  redirect(session?.user ? '/app' : '/sign-in')
 }

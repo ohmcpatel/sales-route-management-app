@@ -1,12 +1,8 @@
-import { Suspense } from 'react'
-import { MapHome } from '@/components/field/map-home'
-import { getSession } from '@/lib/session'
+import { headers } from 'next/headers'
+import { TodayView } from '@/components/views/today-view'
+import { auth } from '@/lib/auth'
 
-export default async function MapPage() {
-  const session = await getSession()
-  return (
-    <Suspense>
-      <MapHome isManager={session?.employee.role === 'manager'} />
-    </Suspense>
-  )
+export default async function TodayPage() {
+  const session = await auth.api.getSession({ headers: await headers() })
+  return <TodayView userName={session?.user.name ?? 'there'} />
 }

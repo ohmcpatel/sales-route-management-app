@@ -1,58 +1,48 @@
-import { z } from 'zod'
-import { CHAT_MODEL, getProfile, openRouterChat, parseJsonLoose } from '@/lib/ai'
-import { handleError, HttpError, requireEmployee } from '@/lib/session'
+import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream, type UIMessage } from 'ai'
+import { and, eq } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { fieldLogs } from '@/lib/db/schema'
+import { DATE_RE, getGoals, HttpError, requireUser, route } from '@/lib/server/access'
+import { computeStats } from '@/lib/stats'
 
-export const maxDuration = 60
+export const maxDuration = 30
 
-const schema = z.object({
-  messages: z
-    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(4000) }))
-    .min(1)
-    .max(30),
-})
+const COACH = `You are Rally, an upbeat, experienced B2B door-to-door sales coach talking to a field sales rep in the middle of their day.
 
-export async function POST(req: Request) {
-  try {
-    const { employee, managerUnlocked } = await requireEmployee()
-    const parsed = schema.safeParse(await req.json())
-    if (!parsed.success) throw new HttpError(400, 'Invalid message')
+How you help:
+- Lead with warmth. Rejection is part of the job; normalize it and remind them that every "no" is data and gets them closer to a "yes".
+- Then get practical: give 1-3 concrete, specific tactics (an opener line, an objection reframe, a way to reach the decision maker, a reset routine between doors).
+- When they share an objection, give a short word-for-word response they can try at the next door.
+- Keep replies short and skimmable (under ~150 words unless asked for more). Use plain language, no corporate jargon.
+- Reference their numbers for today when helpful, framing progress positively.
+- Never shame or guilt them. If they sound burnt out, suggest a short break, water, and a reset.
+- Stay focused on sales, motivation and field work. Politely steer back if asked about unrelated topics.`
 
-    const profile = await getProfile()
-    const canEdit = managerUnlocked
+export const POST = route(async (req: Request) => {
+  const me = await requireUser()
+  const body = await req.json().catch(() => null)
+  const messages: UIMessage[] = Array.isArray(body?.messages) ? body.messages.slice(-30) : []
+  if (messages.length === 0) throw new HttpError(400, 'Say something to your coach.')
+  const date = typeof body?.date === 'string' && DATE_RE.test(body.date) ? body.date : null
 
-    const system = `You are the qualification coach inside FieldRoute, a B2B door-to-door sales routing tool. You talk with ${employee.name}${canEdit ? ' (the sales manager)' : ' (a field rep)'}.
-
-Your jobs:
-1. Answer "is this business a good fit?" questions using the ideal customer profile below and your knowledge of brands, staffing levels and shift patterns.
-2. Interview the user about what they sell and who buys it so the profile gets sharper (what product, who the buyer is, minimum headcount, which industries convert, which to avoid).
-3. ${canEdit ? 'When the user describes a change to who is qualified, write a complete, improved profile.' : 'You cannot change the profile; suggest they ask their manager.'}
-
-CURRENT IDEAL CUSTOMER PROFILE:
-"""
-${profile}
-"""
-
-Respond ONLY with JSON: {"reply": "conversational answer, short paragraphs or bullets, under 160 words", "proposedProfile": ${canEdit ? '"full rewritten profile text, or null if no change was discussed"' : 'null'}}`
-
-    const content = await openRouterChat(
-      [{ role: 'system', content: system }, ...parsed.data.messages.slice(-16)],
-      { json: true, model: CHAT_MODEL, temperature: 0.4 },
-    )
-
-    let reply = content
-    let proposedProfile: string | null = null
-    try {
-      const data = parseJsonLoose<{ reply?: string; proposedProfile?: string | null }>(content)
-      reply = data.reply ?? content
-      proposedProfile = canEdit && typeof data.proposedProfile === 'string' && data.proposedProfile.length > 40
-        ? data.proposedProfile
-        : null
-    } catch {
-      // Model ignored JSON mode; fall back to the raw text reply.
-    }
-
-    return Response.json({ reply, proposedProfile })
-  } catch (err) {
-    return handleError(err)
+  let context = ''
+  if (date) {
+    const [logs, goals] = await Promise.all([
+      db
+        .select()
+        .from(fieldLogs)
+        .where(and(eq(fieldLogs.userId, me.id), eq(fieldLogs.logDate, date))),
+      getGoals(me.id),
+    ])
+    const s = computeStats(logs)
+    context = `\n\nRep: ${me.name}. Today so far: ${s.contacts}/${goals.contactGoal} businesses talked to, ${s.sales}/${goals.salesGoal} sales, ${s.loas} LOAs, ${s.doors} doors walked.`
   }
-}
+
+  const result = streamText({
+    model: 'anthropic/claude-haiku-5.5',
+    instructions: COACH + context,
+    messages: await convertToModelMessages(messages),
+  })
+
+  return createUIMessageStreamResponse({ stream: toUIMessageStream({ stream: result.stream }) })
+})
