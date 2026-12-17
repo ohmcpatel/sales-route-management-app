@@ -28,11 +28,10 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
       : await authClient.signIn.email({ email, password })
     if (error) {
       console.error('[auth]', error)
-      setError(
-        isSignUp
-          ? 'Could not create your account. Try a different email or a longer password.'
-          : 'Email or password is incorrect.',
-      )
+      const fallback = isSignUp
+        ? 'Could not create your account. Try a different email or a longer password.'
+        : 'Email or password is incorrect.'
+      setError(error.message ? `${fallback} (${error.message})` : fallback)
       setPending(false)
       return
     }
