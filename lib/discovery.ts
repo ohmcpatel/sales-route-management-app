@@ -299,15 +299,30 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, index: nu
 export async function discoverZip(area: ZipArea) {
   const tiles = gridTiles(area.bbox)
   const deadline = Date.now() + 200_000
-  const results = await mapLimit(tiles, 2, (tile, i) => overpass(tileQuery(tile), i, deadline))
-  for (let i = 0; i < results.length; i++) {
-    if (results[i].status !== 'rejected' || deadline - Date.now() < 15_000) continue
-    await new Promise((r) => setTimeout(r, 2_000))
-    try {
-      results[i] = { status: 'fulfilled', value: await overpass(tileQuery(tiles[i]), i + 1, deadline) }
-    } catch (reason) {
-      results[i] = { status: 'rejected', reason }
+  const firstPass = await mapLimit(tiles, 2, (tile, i) => overpass(tileQuery(tile), i, deadline))
+
+  // A busy server often rejects a full tile but accepts smaller pieces of it, so a
+  // failed tile is retried as four quarters. It only counts as missing if a quarter fails.
+  const results: PromiseSettledResult<{ elements: OsmElement[] }>[] = []
+  for (let i = 0; i < firstPass.length; i++) {
+    const r = firstPass[i]
+    if (r.status === 'fulfilled' || deadline - Date.now() < 15_000) {
+      results.push(r)
+      continue
     }
+    const [s, w, n, e] = tiles[i]
+    const midLat = (s + n) / 2
+    const midLng = (w + e) / 2
+    const quarters: [number, number, number, number][] = [
+      [s, w, midLat, midLng],
+      [s, midLng, midLat, e],
+      [midLat, w, n, midLng],
+      [midLat, midLng, n, e],
+    ]
+    const parts = await mapLimit(quarters, 2, (q, qi) => overpass(tileQuery(q), i + qi + 1, deadline))
+    const failed = parts.find((p) => p.status === 'rejected')
+    for (const p of parts) if (p.status === 'fulfilled') results.push(p)
+    if (failed) results.push(failed)
   }
 
   const stats: DiscoveryStats = {
