@@ -2,6 +2,7 @@ import {
   boolean,
   doublePrecision,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -97,8 +98,25 @@ export const places = pgTable('places', {
   lng: doublePrecision('lng').notNull(),
   status: text('status', { enum: PLACE_STATUSES }).notNull().default('new'),
   lastVisitedAt: timestamp('last_visited_at', { withTimezone: true }),
+  complexId: uuid('complex_id'),
+  groupingLocked: boolean('grouping_locked').notNull().default(false),
+  complexType: text('complex_type'),
+  complexEvidence: text('complex_evidence'),
+  confirmed: boolean('confirmed').notNull().default(false),
+  officialName: boolean('official_name').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const zipScans = pgTable(
+  'zip_scans',
+  {
+    userId: text('user_id').notNull(),
+    zip: text('zip').notNull(),
+    stats: jsonb('stats').notNull(),
+    scannedAt: timestamp('scanned_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.zip] })],
+)
 
 export const planStops = pgTable('plan_stops', {
   id: uuid('id').primaryKey().defaultRandom(),

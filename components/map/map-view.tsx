@@ -17,6 +17,10 @@ import { PLACE_STATUSES, type Place, type PlaceStatus } from '@/lib/db/schema'
 import { formatCategory, isProspectCategory, prettyDate, shiftDate, STATUS_LABELS, todayLocal } from '@/lib/stats'
 import { cn } from '@/lib/utils'
 import type { Feature, MultiPolygon, Polygon } from 'geojson'
+import type { ScanStats } from '@/app/api/zip/[zip]/route'
+import { COMPLEX_TYPES, type ComplexType } from '@/lib/complex-labels'
+import { ComplexMembership, ComplexPanel, type PlacePatch } from './complex-panel'
+import { ScanSummary } from './scan-summary'
 import { STATUS_COLORS } from './status-colors'
 
 const PlaceMap = dynamic(() => import('./place-map'), {
@@ -29,7 +33,7 @@ type ZipData = {
   center: [number, number]
   bbox: [number, number, number, number]
   boundary: Feature<Polygon | MultiPolygon> | null
-  discovered: number
+  scan: ScanStats | null
   places: Place[]
 }
 
@@ -50,22 +54,57 @@ export function MapView() {
   const { openLog } = useField()
   const refresh = useRefreshField()
 
-  const zipKey = /^\d{5}$/.test(zip) ? `/api/zip/${zip}?kind=${kind}` : null
+  const [rescanning, setRescanning] = useState(false)
+
+  const zipKey = /^\d{5}$/.test(zip) ? `/api/zip/${zip}` : null
   const { data, error, isLoading, mutate } = useSWR<ZipData>(zipKey, fetcher, { revalidateOnFocus: false })
   const { data: day, mutate: mutateDay } = useSWR<DayData>(`/api/day?date=${planDate}`, fetcher)
 
   const plannedIds = useMemo(() => new Set(day?.stops.map((s) => s.place.id) ?? []), [day])
+  const { businesses, complexes, membersOf } = useMemo(() => {
+    const all = data?.places ?? []
+    const businesses = all.filter((p) => p.kind === 'business' && isProspectCategory(p.category))
+    const complexes = all.filter((p) => p.kind === 'complex')
+    const membersOf = new Map<string, Place[]>()
+    for (const b of businesses) {
+      if (!b.complexId) continue
+      const list = membersOf.get(b.complexId) ?? []
+      list.push(b)
+      membersOf.set(b.complexId, list)
+    }
+    complexes.sort((a, b) => (membersOf.get(b.id)?.length ?? 0) - (membersOf.get(a.id)?.length ?? 0) || a.name.localeCompare(b.name))
+    return { businesses, complexes, membersOf }
+  }, [data])
+  const groupedCount = businesses.filter((b) => b.complexId && complexes.some((c) => c.id === b.complexId)).length
+
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return (data?.places ?? []).filter(
-      (p) =>
-        p.kind === kind &&
-        isProspectCategory(p.category) &&
-        (statusFilter === 'all' || p.status === statusFilter) &&
-        (!q || p.name.toLowerCase().includes(q) || (p.address ?? '').toLowerCase().includes(q)),
+    const matches = (p: Place) =>
+      (statusFilter === 'all' || p.status === statusFilter) &&
+      (!q || p.name.toLowerCase().includes(q) || (p.address ?? '').toLowerCase().includes(q))
+    if (kind === 'business') return businesses.filter(matches)
+    return complexes.filter(
+      (c) =>
+        (!q || c.name.toLowerCase().includes(q) || (c.address ?? '').toLowerCase().includes(q) ||
+          (membersOf.get(c.id) ?? []).some((m) => m.name.toLowerCase().includes(q))) &&
+        (statusFilter === 'all' || (membersOf.get(c.id) ?? []).some((m) => m.status === statusFilter)),
     )
-  }, [data, kind, statusFilter, query])
+  }, [businesses, complexes, membersOf, kind, statusFilter, query])
   const selected = data?.places.find((p) => p.id === selectedId) ?? null
+
+  async function rescan() {
+    if (!zip) return
+    setRescanning(true)
+    try {
+      const fresh = await api<ZipData>(`/api/zip/${zip}?refresh=1`)
+      mutate(fresh, { revalidate: false })
+      toast.success(`Rescanned ${zip}.`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Rescan failed.')
+    } finally {
+      setRescanning(false)
+    }
+  }
 
   function go(nextZip: string, nextKind = kind) {
     setSelectedId(null)
@@ -94,9 +133,19 @@ export function MapView() {
     }
   }
 
-  async function updatePlace(p: Place, patch: Partial<Pick<Place, 'status' | 'lat' | 'lng'>>) {
+  async function updatePlace(p: Place, patch: PlacePatch) {
+    const local: Partial<Place> = { ...patch }
+    if (patch.complexId !== undefined) local.groupingLocked = true
     mutate(
-      (d) => d && { ...d, places: d.places.map((x) => (x.id === p.id ? { ...x, ...patch } : x)) },
+      (d) =>
+        d && {
+          ...d,
+          places: d.places.map((x) => {
+            if (x.id === p.id) return { ...x, ...local }
+            if (patch.confirmed && x.complexId === p.id) return { ...x, groupingLocked: true }
+            return x
+          }),
+        },
       { revalidate: false },
     )
     try {
@@ -250,7 +299,30 @@ export function MapView() {
           </div>
 
           <aside className="flex min-h-0 flex-col gap-3">
-            {selected && (
+            {data && (
+              <ScanSummary
+                scan={data.scan}
+                complexes={complexes.filter((c) => (membersOf.get(c.id)?.length ?? 0) > 0).length}
+                grouped={groupedCount}
+                ungrouped={businesses.length - groupedCount}
+                rescanning={rescanning}
+                onRescan={rescan}
+              />
+            )}
+
+            {selected?.kind === 'complex' && (
+              <ComplexPanel
+                key={selected.id}
+                complex={selected}
+                members={membersOf.get(selected.id) ?? []}
+                plannedIds={plannedIds}
+                onUpdate={updatePlace}
+                onSelect={setSelectedId}
+                onPlan={addToPlan}
+              />
+            )}
+
+            {selected?.kind === 'business' && (
               <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
                 <div>
                   <p className="font-semibold text-balance">{selected.name}</p>
@@ -290,6 +362,12 @@ export function MapView() {
                     <CalendarPlus /> {plannedIds.has(selected.id) ? 'Planned' : 'Add to plan'}
                   </Button>
                 </div>
+                <ComplexMembership
+                  place={selected}
+                  complexes={complexes}
+                  onUpdate={updatePlace}
+                  onOpenComplex={setSelectedId}
+                />
               </div>
             )}
 
@@ -316,7 +394,9 @@ export function MapView() {
                 </select>
               </div>
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>{visible.length} places</span>
+                <span>
+                  {visible.length} {kind === 'complex' ? 'complexes' : 'businesses'}
+                </span>
                 {checked.size > 0 && (
                   <Button size="xs" onClick={() => addToPlan([...checked])}>
                     Add {checked.size} to {planDate === todayLocal() ? 'today' : prettyDate(planDate)}
@@ -346,12 +426,26 @@ export function MapView() {
                   />
                   <button type="button" onClick={() => setSelectedId(p.id)} className="flex min-w-0 flex-1 flex-col text-left">
                     <span className="truncate text-sm font-medium">{p.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{formatCategory(p.category) || p.address || '-'}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {p.kind === 'complex'
+                        ? [
+                            `${membersOf.get(p.id)?.length ?? 0} businesses`,
+                            COMPLEX_TYPES[(p.complexType ?? 'commercial_plaza') as ComplexType],
+                            p.confirmed ? 'confirmed' : 'suggested',
+                          ].join(' · ')
+                        : formatCategory(p.category) || p.address || '-'}
+                    </span>
                   </button>
-                  <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
-                    <span className="size-2 rounded-full" style={{ background: STATUS_COLORS[p.status] }} aria-hidden />
-                    {plannedIds.has(p.id) ? 'Planned' : STATUS_LABELS[p.status]}
-                  </span>
+                  {p.kind === 'complex' ? (
+                    <span className="text-xs whitespace-nowrap text-muted-foreground">
+                      {(membersOf.get(p.id) ?? []).filter((m) => m.status !== 'new').length} visited
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+                      <span className="size-2 rounded-full" style={{ background: STATUS_COLORS[p.status] }} aria-hidden />
+                      {plannedIds.has(p.id) ? 'Planned' : STATUS_LABELS[p.status]}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

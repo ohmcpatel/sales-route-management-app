@@ -1,6 +1,7 @@
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon'
 import { point } from '@turf/helpers'
 import type { Feature, MultiPolygon, Polygon } from 'geojson'
+import type { PropertyOutline } from './complexes'
 import { isProspectCategory } from './stats'
 
 const UA = 'FieldRoute/1.0 (B2B field sales routing)'
@@ -79,35 +80,44 @@ const OVERPASS_MIRRORS = [
   'https://overpass.private.coffee/api/interpreter',
 ]
 
-async function overpass(query: string) {
+async function overpass(query: string, startMirror = 0, deadline = Date.now() + 90_000) {
   let lastError: unknown
-  for (let round = 0; round < 2; round++) {
-    for (const url of OVERPASS_MIRRORS) {
-      try {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: `data=${encodeURIComponent(query)}`,
-          signal: AbortSignal.timeout(45_000),
-        })
-        const text = await res.text()
-        if (!res.ok || !text.trim().startsWith('{')) throw new Error(`${url} ${res.status}`)
-        return JSON.parse(text) as { elements: OsmElement[] }
-      } catch (err) {
-        lastError = err
+  for (let attempt = 0; attempt < OVERPASS_MIRRORS.length + 1; attempt++) {
+    const remaining = deadline - Date.now()
+    if (remaining < 5_000) break
+    const url = OVERPASS_MIRRORS[(startMirror + attempt) % OVERPASS_MIRRORS.length]
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: AbortSignal.timeout(Math.min(55_000, remaining)),
+      })
+      const text = await res.text()
+      if (!res.ok || !text.trim().startsWith('{')) throw new Error(`${new URL(url).host} HTTP ${res.status}`)
+      const data = JSON.parse(text) as { elements: OsmElement[]; remark?: string }
+      if (data.remark && /runtime error|timed out|out of memory/i.test(data.remark)) {
+        throw new Error(`${new URL(url).host}: ${data.remark}`)
       }
+      return data
+    } catch (err) {
+      lastError = err
+      await new Promise((r) => setTimeout(r, 800))
     }
-    await new Promise((r) => setTimeout(r, 1500))
   }
-  throw new Error(`Business lookup is busy right now, please retry. (${String(lastError)})`)
+  throw new Error(String(lastError ?? 'Overpass request ran out of time'))
 }
+
+type LatLon = { lat: number; lon: number }
 
 type OsmElement = {
   type: 'node' | 'way' | 'relation'
   id: number
   lat?: number
   lon?: number
-  center?: { lat: number; lon: number }
+  center?: LatLon
+  geometry?: LatLon[]
+  members?: { type: string; role: string; geometry?: LatLon[] }[]
   tags?: Record<string, string>
 }
 
@@ -120,6 +130,285 @@ export type DiscoveredBusiness = {
   website: string | null
   lat: number
   lng: number
+  tags: Record<string, string>
+}
+
+export type DiscoveryStats = {
+  source: string
+  boundarySource: ZipArea['source']
+  tiles: number
+  tilesFailed: number
+  failedTileErrors: string[]
+  rawElements: number
+  duplicatesRemoved: number
+  outsideBoundary: number
+  excludedNonProspect: number
+  businesses: number
+  outlines: number
+  complete: boolean
+}
+
+const BUSINESS_SELECTORS = [
+  '["shop"]["name"]',
+  '["amenity"]["name"]',
+  '["craft"]["name"]',
+  '["office"]["name"]',
+  '["healthcare"]["name"]',
+  '["tourism"~"^(hotel|motel|guest_house)$"]["name"]',
+  '["leisure"~"^(fitness_centre|sports_centre|bowling_alley|water_park|dance|escape_game|trampoline_park)$"]["name"]',
+]
+
+const OUTLINE_SELECTORS = [
+  'way["landuse"~"^(retail|commercial)$"]',
+  'relation["landuse"~"^(retail|commercial)$"]',
+  'way["shop"="mall"]',
+  'relation["shop"="mall"]',
+  'way["amenity"="marketplace"]',
+  'way["building"~"^(retail|commercial|office|mall)$"]',
+]
+
+/** Splits a bbox into roughly square tiles about `cellDeg` on a side. */
+export function gridTiles(bbox: [number, number, number, number], cellDeg = 0.08) {
+  const [s, w, n, e] = bbox
+  const rows = Math.max(1, Math.ceil((n - s) / cellDeg))
+  const cols = Math.max(1, Math.ceil((e - w) / cellDeg))
+  const dLat = (n - s) / rows
+  const dLng = (e - w) / cols
+  const tiles: [number, number, number, number][] = []
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      tiles.push([s + r * dLat, w + c * dLng, s + (r + 1) * dLat, w + (c + 1) * dLng])
+    }
+  }
+  return tiles
+}
+
+function tileQuery([s, w, n, e]: [number, number, number, number]) {
+  const b = `${s},${w},${n},${e}`
+  const biz = BUSINESS_SELECTORS.map((sel) => `  nwr${sel}(${b});`).join('\n')
+  const outl = OUTLINE_SELECTORS.map((sel) => `  ${sel}(${b});`).join('\n')
+  return `[out:json][timeout:50][maxsize:268435456];
+(
+${biz}
+)->.biz;
+.biz out center tags;
+(
+${outl}
+)->.outl;
+.outl out geom tags;`
+}
+
+function ringFrom(points: LatLon[]) {
+  const ring = points.map((p) => [p.lon, p.lat])
+  if (ring.length < 3) return null
+  const [fx, fy] = ring[0]
+  const [lx, ly] = ring[ring.length - 1]
+  if (fx !== lx || fy !== ly) ring.push([fx, fy])
+  return ring.length >= 4 ? ring : null
+}
+
+function ringAreaM2(ring: number[][]) {
+  const lat0 = ring[0][1] * (Math.PI / 180)
+  let sum = 0
+  for (let i = 0; i < ring.length - 1; i++) {
+    const x1 = ring[i][0] * 111_320 * Math.cos(lat0)
+    const y1 = ring[i][1] * 111_320
+    const x2 = ring[i + 1][0] * 111_320 * Math.cos(lat0)
+    const y2 = ring[i + 1][1] * 111_320
+    sum += x1 * y2 - x2 * y1
+  }
+  return Math.abs(sum) / 2
+}
+
+function outlineFrom(el: OsmElement): PropertyOutline | null {
+  const rings: number[][][] = []
+  if (el.type === 'way' && el.geometry) {
+    const ring = ringFrom(el.geometry)
+    if (ring) rings.push(ring)
+  } else if (el.type === 'relation' && el.members) {
+    for (const m of el.members) {
+      if (m.type !== 'way' || m.role === 'inner' || !m.geometry) continue
+      const ring = ringFrom(m.geometry)
+      if (ring) rings.push(ring)
+    }
+  }
+  if (rings.length === 0) return null
+  const geometry: Polygon | MultiPolygon =
+    rings.length === 1 ? { type: 'Polygon', coordinates: [rings[0]] } : { type: 'MultiPolygon', coordinates: rings.map((r) => [r]) }
+  const areaM2 = rings.reduce((s, r) => s + ringAreaM2(r), 0)
+  const main = rings.sort((a, b) => ringAreaM2(b) - ringAreaM2(a))[0]
+  const lat = main.reduce((s, p) => s + p[1], 0) / main.length
+  const lng = main.reduce((s, p) => s + p[0], 0) / main.length
+  return { osmId: `${el.type}/${el.id}`, tags: el.tags ?? {}, geometry, areaM2, centroid: [lat, lng] }
+}
+
+function normName(s: string) {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * OpenStreetMap often maps one business twice: a point for the storefront and an
+ * outline for its building, or a store plus its in-store pharmacy or fuel kiosk.
+ * Treat same-name (or name-prefixed) records within 80 m as one establishment,
+ * keeping the record with an address.
+ */
+function mergeSameBusiness(list: DiscoveredBusiness[]) {
+  const kept: DiscoveredBusiness[] = []
+  const ordered = [...list].sort((a, b) => Number(Boolean(b.address)) - Number(Boolean(a.address)))
+  for (const b of ordered) {
+    const nb = normName(b.name)
+    const dup = kept.some((k) => {
+      const nk = normName(k.name)
+      if (!(nk === nb || nk.startsWith(`${nb} `) || nb.startsWith(`${nk} `))) return false
+      const dy = (k.lat - b.lat) * 111_320
+      const dx = (k.lng - b.lng) * 111_320 * Math.cos((k.lat * Math.PI) / 180)
+      return Math.hypot(dx, dy) <= 80
+    })
+    if (!dup) kept.push(b)
+  }
+  return kept
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>) {
+  const results: PromiseSettledResult<R>[] = new Array(items.length)
+  let next = 0
+  async function worker() {
+    while (next < items.length) {
+      const i = next++
+      try {
+        results[i] = { status: 'fulfilled', value: await fn(items[i], i) }
+      } catch (reason) {
+        results[i] = { status: 'rejected', reason }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return results
+}
+
+/**
+ * Searches every grid tile covering the zip code's census boundary, merges results,
+ * removes duplicates across tile edges, and clips to the true boundary. Overpass has
+ * no pagination, so each tile returns its full result set; tiling keeps each request
+ * small enough to finish within the server's time and memory limits.
+ */
+export async function discoverZip(area: ZipArea) {
+  const tiles = gridTiles(area.bbox)
+  const deadline = Date.now() + 200_000
+  const results = await mapLimit(tiles, 2, (tile, i) => overpass(tileQuery(tile), i, deadline))
+  for (let i = 0; i < results.length; i++) {
+    if (results[i].status !== 'rejected' || deadline - Date.now() < 15_000) continue
+    await new Promise((r) => setTimeout(r, 2_000))
+    try {
+      results[i] = { status: 'fulfilled', value: await overpass(tileQuery(tiles[i]), i + 1, deadline) }
+    } catch (reason) {
+      results[i] = { status: 'rejected', reason }
+    }
+  }
+
+  const stats: DiscoveryStats = {
+    source: 'OpenStreetMap via Overpass API',
+    boundarySource: area.source,
+    tiles: tiles.length,
+    tilesFailed: 0,
+    failedTileErrors: [],
+    rawElements: 0,
+    duplicatesRemoved: 0,
+    outsideBoundary: 0,
+    excludedNonProspect: 0,
+    businesses: 0,
+    outlines: 0,
+    complete: true,
+  }
+
+  const seenIds = new Set<string>()
+  const seenNameSpot = new Set<string>()
+  const businesses: DiscoveredBusiness[] = []
+  const outlines = new Map<string, PropertyOutline>()
+
+  for (const r of results) {
+    if (r.status === 'rejected') {
+      stats.tilesFailed++
+      stats.failedTileErrors.push(String(r.reason instanceof Error ? r.reason.message : r.reason).slice(0, 160))
+      continue
+    }
+    for (const el of r.value.elements ?? []) {
+      stats.rawElements++
+      const id = `${el.type}/${el.id}`
+      const tags = el.tags ?? {}
+      const isOutline = Boolean(el.geometry || el.members)
+
+      if (isOutline) {
+        if (outlines.has(id)) {
+          stats.duplicatesRemoved++
+          continue
+        }
+        const outline = outlineFrom(el)
+        if (!outline) continue
+        const [lat, lng] = outline.centroid
+        if (area.boundary && !booleanPointInPolygon(point([lng, lat]), area.boundary)) continue
+        outlines.set(id, outline)
+        continue
+      }
+
+      if (seenIds.has(id)) {
+        stats.duplicatesRemoved++
+        continue
+      }
+      seenIds.add(id)
+
+      const lat = el.lat ?? el.center?.lat
+      const lng = el.lon ?? el.center?.lon
+      if (lat == null || lng == null || !tags.name) continue
+      if (tags.shop === 'mall' || tags.landuse) continue
+      if (tags.amenity && SKIP_AMENITY.test(tags.amenity)) continue
+      if (tags.disused || tags['disused:shop'] || tags.abandoned || tags.shop === 'vacant') continue
+      if (!isProspectCategory(categoryOf(tags))) {
+        stats.excludedNonProspect++
+        continue
+      }
+      if (area.boundary && !booleanPointInPolygon(point([lng, lat]), area.boundary)) {
+        stats.outsideBoundary++
+        continue
+      }
+
+      const spotKey = `${tags.name.toLowerCase()}|${lat.toFixed(4)}|${lng.toFixed(4)}`
+      if (seenNameSpot.has(spotKey)) {
+        stats.duplicatesRemoved++
+        continue
+      }
+      seenNameSpot.add(spotKey)
+
+      businesses.push({
+        osmId: id,
+        name: tags.name,
+        category: categoryOf(tags),
+        address: addressOf(tags),
+        phone: tags.phone ?? tags['contact:phone'] ?? null,
+        website: tags.website ?? tags['contact:website'] ?? null,
+        lat,
+        lng,
+        tags,
+      })
+    }
+  }
+
+  const unique = mergeSameBusiness(businesses)
+  stats.duplicatesRemoved += businesses.length - unique.length
+  businesses.length = 0
+  businesses.push(...unique)
+
+  stats.businesses = businesses.length
+  stats.outlines = outlines.size
+  stats.complete = stats.tilesFailed === 0
+  if (stats.tilesFailed === tiles.length) {
+    throw new Error(`Every map tile failed: ${stats.failedTileErrors[0] ?? 'unknown error'}`)
+  }
+  return { businesses, outlines: [...outlines.values()], stats }
 }
 
 const SKIP_AMENITY =
@@ -138,64 +427,6 @@ function addressOf(tags: Record<string, string>) {
   const city = tags['addr:city']
   const parts = [line, city].filter(Boolean)
   return parts.length ? parts.join(', ') : null
-}
-
-/**
- * `selectors` are Overpass filter strings like `["amenity"="fuel"]`. When provided, only
- * those businesses are fetched, which is much faster than pulling the whole zip.
- */
-export async function discoverBusinesses(area: ZipArea, selectors?: string[]): Promise<DiscoveredBusiness[]> {
-  const [s, w, n, e] = area.bbox
-  const b = `${s},${w},${n},${e}`
-  const defaults = [
-    '["shop"]["name"]',
-    '["amenity"]["name"]',
-    '["craft"]["name"]',
-    '["office"]["name"]',
-    '["healthcare"]["name"]',
-    '["tourism"~"hotel|motel|guest_house"]["name"]',
-    '["leisure"~"fitness_centre|sports_centre|bowling_alley|water_park"]["name"]',
-  ]
-  const lines = (selectors?.length ? selectors : defaults).map((sel) => `  nwr${sel}(${b});`).join('\n')
-  const query = `[out:json][timeout:60];
-(
-${lines}
-);
-out center tags 2500;`
-
-  const data = await overpass(query)
-  const seen = new Set<string>()
-  const out: DiscoveredBusiness[] = []
-
-  for (const el of data.elements ?? []) {
-    const tags = el.tags ?? {}
-    const lat = el.lat ?? el.center?.lat
-    const lng = el.lon ?? el.center?.lon
-    if (lat == null || lng == null || !tags.name) continue
-    if (tags.amenity && SKIP_AMENITY.test(tags.amenity)) continue
-    if (tags.disused || tags['disused:shop'] || tags.abandoned) continue
-    if (tags.shop === 'vacant') continue
-    if (!isProspectCategory(categoryOf(tags))) continue
-
-    if (area.boundary && !booleanPointInPolygon(point([lng, lat]), area.boundary)) continue
-
-    const dedupeKey = `${tags.name.toLowerCase()}|${lat.toFixed(4)}|${lng.toFixed(4)}`
-    if (seen.has(dedupeKey)) continue
-    seen.add(dedupeKey)
-
-    out.push({
-      osmId: `${el.type}/${el.id}`,
-      name: tags.brand && !tags.name.includes(tags.brand) ? `${tags.name}` : tags.name,
-      category: categoryOf(tags),
-      address: addressOf(tags),
-      phone: tags.phone ?? tags['contact:phone'] ?? null,
-      website: tags.website ?? tags['contact:website'] ?? null,
-      lat,
-      lng,
-    })
-  }
-
-  return out.slice(0, 1500)
 }
 
 /**

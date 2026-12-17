@@ -82,6 +82,20 @@ const statements = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS places_user_osm_uniq ON places (user_id, osm_id)`,
   `CREATE INDEX IF NOT EXISTS places_user_zip_idx ON places (user_id, zip)`,
+  `ALTER TABLE places ADD COLUMN IF NOT EXISTS complex_id uuid`,
+  `ALTER TABLE places ADD COLUMN IF NOT EXISTS grouping_locked boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE places ADD COLUMN IF NOT EXISTS complex_type text`,
+  `ALTER TABLE places ADD COLUMN IF NOT EXISTS complex_evidence text`,
+  `ALTER TABLE places ADD COLUMN IF NOT EXISTS confirmed boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE places ADD COLUMN IF NOT EXISTS official_name boolean NOT NULL DEFAULT false`,
+  `CREATE INDEX IF NOT EXISTS places_complex_idx ON places (complex_id)`,
+  `CREATE TABLE IF NOT EXISTS zip_scans (
+    user_id text NOT NULL,
+    zip text NOT NULL,
+    stats jsonb NOT NULL,
+    scanned_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, zip)
+  )`,
   `CREATE TABLE IF NOT EXISTS plan_stops (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id text NOT NULL,
