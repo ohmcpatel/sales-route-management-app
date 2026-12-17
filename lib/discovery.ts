@@ -1,6 +1,7 @@
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon'
 import { point } from '@turf/helpers'
 import type { Feature, MultiPolygon, Polygon } from 'geojson'
+import { isProspectCategory } from './stats'
 
 const UA = 'FieldRoute/1.0 (B2B field sales routing)'
 
@@ -174,6 +175,7 @@ out center tags 2500;`
     if (tags.amenity && SKIP_AMENITY.test(tags.amenity)) continue
     if (tags.disused || tags['disused:shop'] || tags.abandoned) continue
     if (tags.shop === 'vacant') continue
+    if (!isProspectCategory(categoryOf(tags))) continue
 
     if (area.boundary && !booleanPointInPolygon(point([lng, lat]), area.boundary)) continue
 

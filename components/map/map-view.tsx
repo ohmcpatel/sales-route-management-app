@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api, fetcher, type DayData } from '@/lib/api'
 import { PLACE_STATUSES, type Place, type PlaceStatus } from '@/lib/db/schema'
-import { prettyDate, shiftDate, STATUS_LABELS, todayLocal } from '@/lib/stats'
+import { formatCategory, isProspectCategory, prettyDate, shiftDate, STATUS_LABELS, todayLocal } from '@/lib/stats'
 import { cn } from '@/lib/utils'
 import type { Feature, MultiPolygon, Polygon } from 'geojson'
 import { STATUS_COLORS } from './status-colors'
@@ -60,6 +60,7 @@ export function MapView() {
     return (data?.places ?? []).filter(
       (p) =>
         p.kind === kind &&
+        isProspectCategory(p.category) &&
         (statusFilter === 'all' || p.status === statusFilter) &&
         (!q || p.name.toLowerCase().includes(q) || (p.address ?? '').toLowerCase().includes(q)),
     )
@@ -254,7 +255,7 @@ export function MapView() {
                 <div>
                   <p className="font-semibold text-balance">{selected.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {[selected.category, selected.address].filter(Boolean).join(' · ') || 'No address on file'}
+                    {[formatCategory(selected.category), selected.address].filter(Boolean).join(' · ') || 'No address on file'}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Mark status">
@@ -345,7 +346,7 @@ export function MapView() {
                   />
                   <button type="button" onClick={() => setSelectedId(p.id)} className="flex min-w-0 flex-1 flex-col text-left">
                     <span className="truncate text-sm font-medium">{p.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{p.category || p.address || '-'}</span>
+                    <span className="truncate text-xs text-muted-foreground">{formatCategory(p.category) || p.address || '-'}</span>
                   </button>
                   <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
                     <span className="size-2 rounded-full" style={{ background: STATUS_COLORS[p.status] }} aria-hidden />

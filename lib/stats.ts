@@ -73,6 +73,20 @@ export const OUTCOME_LABELS: Record<string, string> = {
   sale: 'Sale',
 }
 
+const NON_PROSPECT_CATEGORIES =
+  /^amenity=(bicycle_rental|car_sharing|taxi|ferry_terminal|boat_rental|scooter_rental|kick-scooter_rental|car_rental|luggage_locker|parcel_locker|shower|dog_toilet|lounger|bureau_de_change|payment_terminal|ticket_validator)$/
+
+export function isProspectCategory(category: string | null | undefined) {
+  return !category || !NON_PROSPECT_CATEGORIES.test(category)
+}
+
+export function formatCategory(category: string | null | undefined) {
+  if (!category) return ''
+  const value = category.includes('=') ? category.split('=')[1] : category
+  const words = value.replace(/[_;-]+/g, ' ').trim()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : ''
+}
+
 export const STATUS_LABELS: Record<string, string> = {
   new: 'Not visited',
   visited: 'Visited',
